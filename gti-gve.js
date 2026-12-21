@@ -159,7 +159,12 @@
     remover: chave => op('readwrite', s => s.delete(chave)),
     listar: async () => { const ks = await op('readonly', s => s.getAllKeys()); const vs = await op('readonly', s => s.getAll()); return ks.map((k, i) => ({ chave: k, nome: vs[i].nome, kb: Math.round(vs[i].buf.byteLength / 1024) })); },
     daViatura: async placa => { const out = []; for (const t of ['aut', 'rel']) { const d = await GTILote.pegar(placa.toUpperCase() + '|' + t); if (d) out.push({ nome: d.nome, buf: d.buf }); } return out; },
-    limpar: () => op('readwrite', s => s.clear())
+    // apaga o lote, mas mantém os documentos fixos (chaves 'FIXO|...', ex.: justificativas)
+    limpar: async () => { const ks = await op('readonly', s => s.getAllKeys()); for (const k of ks) if (!String(k).startsWith('FIXO|')) await op('readwrite', s => s.delete(k)); },
+    limparTudo: () => op('readwrite', s => s.clear()),
+    // guarda os arquivos de um <input type=file> como documentos fixos
+    guardarFixos: async (input, chaves) => { const out = []; for (let i = 0; i < input.files.length; i++) { const f = input.files[i]; const k = 'FIXO|' + (chaves && chaves[i] || f.name); await GTILote.guardar(k, { nome: f.name, buf: await f.arrayBuffer() }); out.push(k + ' ' + f.name); } return out; },
+    fixo: async chave => { const d = await GTILote.pegar('FIXO|' + chave); return d ? { nome: d.nome, buf: d.buf } : null; }
   };
 
   g.GTIGve = { prepararNoGve, receberNoSgpe, enfileirar };
