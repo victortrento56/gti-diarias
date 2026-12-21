@@ -194,10 +194,12 @@
     el.innerHTML = html;
     win.document.body.appendChild(el);
     try {
-      return await win.html2pdf().set({
+      // opções criadas no contexto da janela do html2pdf (evita erro de Array entre quadros)
+      const opt = win.JSON.parse(JSON.stringify({
         margin: [10, 10, 10, 10], jsPDF: { unit: 'mm', format: 'a4' },
         html2canvas: { scale: 2, backgroundColor: '#fff' }, pagebreak: { mode: 'css' }, image: { type: 'jpeg', quality: 0.95 }
-      }).from(el).outputPdf('blob');
+      }));
+      return await win.html2pdf().set(opt).from(el).outputPdf('blob');
     } finally { el.remove(); }
   }
 
