@@ -97,11 +97,11 @@
     }
     const txtRel = (await (async () => { const f = await renderizar(urls.rel); const t = f.contentDocument.body.innerText; f.remove(); return t; })());
     const placa = ((txtRel.match(/VE[ÍI]CULO\s*\/\s*GRUPO\s+([A-Z0-9]{7})/i) || [])[1] || 'SEMPLACA').toUpperCase();
-    g.__gvePdf = pdfs;
+    g.__gvePdf = null; // desativa respostas de versões antigas
     g.__gveLote = g.__gveLote || {};
     g.__gveLote[placa] = { placa, aut: pdfs.aut, rel: pdfs.rel };
-    if (!g.__gtiListener) {
-      g.__gtiListener = true;
+    if (!g.__gtiListenerLote) {
+      g.__gtiListenerLote = true;
       g.addEventListener('message', e => {
         if (e.origin !== SGPE || e.data !== 'gti-pedir-gve' || !g.__gveLote) return;
         const arr = [];
