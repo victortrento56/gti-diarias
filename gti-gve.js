@@ -95,12 +95,17 @@
       };
       f.remove();
     }
+    const txtRel = (await (async () => { const f = await renderizar(urls.rel); const t = f.contentDocument.body.innerText; f.remove(); return t; })());
+    const placa = ((txtRel.match(/VE[ÍI]CULO\s*\/\s*GRUPO\s+([A-Z0-9]{7})/i) || [])[1] || 'SEMPLACA').toUpperCase();
     g.__gvePdf = pdfs;
+    g.__gveLote = g.__gveLote || {};
+    g.__gveLote[placa] = { placa, aut: pdfs.aut, rel: pdfs.rel };
     if (!g.__gtiListener) {
       g.__gtiListener = true;
       g.addEventListener('message', e => {
-        if (e.origin !== SGPE || e.data !== 'gti-pedir-gve' || !g.__gvePdf) return;
-        const arr = ['aut', 'rel'].map(k => ({ nome: g.__gvePdf[k].nome, buf: g.__gvePdf[k].buf.slice(0) }));
+        if (e.origin !== SGPE || e.data !== 'gti-pedir-gve' || !g.__gveLote) return;
+        const arr = [];
+        Object.values(g.__gveLote).forEach(v => ['aut', 'rel'].forEach(k => arr.push({ placa: v.placa, tipo: k, nome: v[k].nome, buf: v[k].buf.slice(0) })));
         e.source.postMessage({ tipo: 'gti-gve-pdfs', arquivos: arr }, e.origin, arr.map(a => a.buf));
       });
     }
@@ -109,7 +114,7 @@
     b.style.cssText = 'position:fixed;right:30px;bottom:30px;z-index:99999;padding:14px 22px;font-size:16px;background:#c00;color:#fff;border:0;border-radius:6px;cursor:pointer';
     b.onclick = () => { g.__gtiSgpe = g.open(SGPE + '/sgpe/', 'gtiSgpe'); };
     document.body.appendChild(b);
-    return [pdfs.aut, pdfs.rel].map(p => p.nome + ' ' + Math.round(p.buf.byteLength / 1024) + 'KB');
+    return { placa, arquivos: [pdfs.aut, pdfs.rel].map(p => p.nome + ' ' + Math.round(p.buf.byteLength / 1024) + 'KB'), viaturasNoLote: Object.keys(g.__gveLote) };
   }
 
   async function receberNoSgpe() {
@@ -121,8 +126,8 @@
       setTimeout(() => res(null), 10000);
     });
     if (!r) throw new Error('O GVE não respondeu.');
-    g.__gveFiles = r;
-    return r;
+    for (const a of r) await GTILote.guardar(a.placa + '|' + a.tipo, { placa: a.placa, tipo: a.tipo, nome: a.nome, buf: a.buf });
+    return r.map(a => a.placa + ' ' + a.nome);
   }
 
   // coloca arquivos [{nome, buf}] na fila de "Inserir Peça" do SGPE
@@ -138,5 +143,25 @@
     return Array.from(w.document.querySelectorAll('.plupload_file_name')).map(e => e.textContent.trim()).slice(1, -1);
   }
 
+  /* Lote de diárias: documentos guardados no navegador (IndexedDB) até o fim do cadastro de todos os processos.
+     Chaves: 'PLACA|aut', 'PLACA|rel' (GVE) e livres para outros documentos (ex.: 'JUST|pagamento', 'MATRICULA|atraso'). */
+  const DB = 'gti-lote', ST = 'docs';
+  function abrirDb() {
+    return new Promise((res, rej) => { const q = indexedDB.open(DB, 1); q.onupgradeneeded = () => q.result.createObjectStore(ST); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  }
+  async function op(modo, fn) {
+    const db = await abrirDb();
+    return new Promise((res, rej) => { const t = db.transaction(ST, modo); const r = fn(t.objectStore(ST)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); });
+  }
+  const GTILote = {
+    guardar: (chave, doc) => op('readwrite', s => s.put(Object.assign({ salvoEm: new Date().toISOString() }, doc), chave)),
+    pegar: chave => op('readonly', s => s.get(chave)),
+    remover: chave => op('readwrite', s => s.delete(chave)),
+    listar: async () => { const ks = await op('readonly', s => s.getAllKeys()); const vs = await op('readonly', s => s.getAll()); return ks.map((k, i) => ({ chave: k, nome: vs[i].nome, kb: Math.round(vs[i].buf.byteLength / 1024) })); },
+    daViatura: async placa => { const out = []; for (const t of ['aut', 'rel']) { const d = await GTILote.pegar(placa.toUpperCase() + '|' + t); if (d) out.push({ nome: d.nome, buf: d.buf }); } return out; },
+    limpar: () => op('readwrite', s => s.clear())
+  };
+
   g.GTIGve = { prepararNoGve, receberNoSgpe, enfileirar };
+  g.GTILote = GTILote;
 })(window);
